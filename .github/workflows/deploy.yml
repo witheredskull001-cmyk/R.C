@@ -52,10 +52,9 @@ jobs:
           echo "Using SDK manager: $SDKMANAGER"
 
           yes | "$SDKMANAGER" --licenses || true
-
           "$SDKMANAGER" --install "platform-tools"
 
-      - name: Extract source archives
+      - name: Extract source and fix Gradle project name
         shell: bash
         run: |
           set -euo pipefail
@@ -76,6 +75,30 @@ jobs:
           test -f "$PROJECT_DIR/gradlew"
           test -f "$PROJECT_DIR/settings.gradle.kts"
           test -d "$PROJECT_DIR/androidApp"
+
+          python3 - "$PROJECT_DIR/settings.gradle.kts" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          file = pathlib.Path(sys.argv[1])
+          content = file.read_text()
+
+          content, count = re.subn(
+              r'(?m)^(\s*rootProject\.name\s*=\s*)["\'][^"\']*["\']',
+              r'\1"RetroCassette"',
+              content,
+              count=1
+          )
+
+          if count == 0:
+              raise SystemExit(
+                  "Could not find rootProject.name in settings.gradle.kts"
+              )
+
+          file.write_text(content)
+          print("Gradle project name corrected to RetroCassette")
+          PY
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
@@ -99,8 +122,7 @@ jobs:
 
       - name: Prepare Gradle
         working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          chmod +x ./gradlew
+        run: chmod +x ./gradlew
 
       - name: Build Android APK
         working-directory: ${{ env.PROJECT_DIR }}
