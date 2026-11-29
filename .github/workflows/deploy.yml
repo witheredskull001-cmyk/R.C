@@ -1,0 +1,88 @@
+
+name: deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build RETRO CASSETTE
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Extract both source archives
+        shell: bash
+        run: |
+          set -e
+
+          test -f RetroCassette-Source-Part-1.zip
+          test -f RetroCassette-Source-Part-2.zip
+
+          mkdir -p source
+
+          unzip -oq RetroCassette-Source-Part-1.zip -d source
+          unzip -oq RetroCassette-Source-Part-2.zip -d source
+
+          PROJECT_DIR="$GITHUB_WORKSPACE/source/SimpMusic-dev"
+
+          test -f "$PROJECT_DIR/gradlew"
+          test -f "$PROJECT_DIR/settings.gradle.kts"
+          test -d "$PROJECT_DIR/androidApp"
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Restore core modules
+        shell: bash
+        run: |
+          set -e
+
+          rm -rf "$PROJECT_DIR/core"
+
+          git clone --depth 1 \
+            https://github.com/maxrave-dev/core.git \
+            "$PROJECT_DIR/core"
+
+          test -d "$PROJECT_DIR/core/common"
+          test -d "$PROJECT_DIR/core/data"
+          test -d "$PROJECT_DIR/core/domain"
+          test -d "$PROJECT_DIR/core/service"
+          test -d "$PROJECT_DIR/core/media"
+
+      - name: Build Android APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          chmod +x gradlew
+
+          ./gradlew :androidApp:assembleDebug \
+            --no-daemon \
+            --stacktrace
+
+      - name: Upload APK files
+        uses: actions/upload-artifact@v4
+        with:
+          name: RETRO-CASSETTE-APK
+          path: ${{ env.PROJECT_DIR }}/androidApp/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+          
